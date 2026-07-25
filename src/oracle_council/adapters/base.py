@@ -13,6 +13,13 @@ _EXECUTION_SUMMARY_TEXT = {
     "process_launch_failure": "process could not be started",
     "known_error_pattern_not_matched": "execution failed without a recognized error pattern",
     "unknown_execution_failure": "execution failed unexpectedly",
+    # PROMPT_TOO_LARGE (agy.py pre-flight): the prompt was never sent because
+    # its argv-based transport would exceed the safe Windows command-line
+    # length, so the process itself was never started.
+    "prompt_transport_limit_exceeded": (
+        "process was not started because its prompt exceeds the safe "
+        "command-line length for argv-based transport"
+    ),
 }
 
 _AUTH_FAILURE_PATTERNS = (

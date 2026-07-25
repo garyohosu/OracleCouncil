@@ -88,7 +88,17 @@ _MAX_RUN_RETRIES = 2
 _MAX_RUN_SUBSTITUTIONS = 1
 
 _UNAVAILABLE_ERROR_CODES = frozenset(
-    {"AUTH_REQUIRED", "QUOTA_EXCEEDED", "COMMAND_NOT_FOUND", "UNSUPPORTED_VERSION", "UNSAFE_CAPABILITY"}
+    {
+        "AUTH_REQUIRED",
+        "QUOTA_EXCEEDED",
+        "COMMAND_NOT_FOUND",
+        "UNSUPPORTED_VERSION",
+        "UNSAFE_CAPABILITY",
+        # agy.py's pre-flight transport-limit check (never launches the
+        # process, so "unavailable for this call" fits the same semantics
+        # as COMMAND_NOT_FOUND/AUTH_REQUIRED/etc. above).
+        "PROMPT_TOO_LARGE",
+    }
 )
 _SUBSTITUTION_ERROR_CODES = _RETRYABLE_ERROR_CODES | _UNAVAILABLE_ERROR_CODES | frozenset({"EXECUTION_ERROR"})
 
@@ -927,7 +937,7 @@ def _summary(phase: str, error_code: str) -> str:
 
 def _failure_summary(phase: str, failure: AgentFailure) -> str:
     public_summary = getattr(failure, "public_summary", None)
-    if failure.error_code == "EXECUTION_ERROR":
+    if failure.error_code in ("EXECUTION_ERROR", "PROMPT_TOO_LARGE"):
         if (
             isinstance(public_summary, str)
             and public_summary.startswith(f"{phase} ")

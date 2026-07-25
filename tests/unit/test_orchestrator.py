@@ -8,7 +8,7 @@ from oracle_council.assignment import InsufficientAgentsError, RegisteredAgent
 from oracle_council.clarification import ClarificationStopError
 from oracle_council.budget import TokenBudget
 from oracle_council.fakes import FakeEvidenceProvider, ScriptedAgentAdapter
-from oracle_council.models import AgentFailure, EvidenceCollectionResult, PhaseStatus, ResultClassification, RunStatus, SearchError
+from oracle_council.models import AgentExecutionStatus, AgentFailure, EvidenceCollectionResult, PhaseStatus, ResultClassification, RunStatus, SearchError
 import oracle_council.orchestrator as orchestrator_module
 from oracle_council.orchestrator import EXIT_FAILED, EXIT_OK, EXIT_WITHHELD, Orchestrator
 from oracle_council.storage import InMemoryStorageBackend, StorageWriteError
@@ -1554,3 +1554,46 @@ def test_evidence_collect_zero_results_after_real_search_is_distinct_from_no_sea
     assert metrics["real_search_performed"] is True
     assert metrics["search_count"] == 1
     assert metrics["evidence_count"] == 0
+
+
+def test_prompt_too_large_at_criticize_substitutes_and_run_completes():
+    """agy.py's pre-flight argv-length guard raises PROMPT_TOO_LARGE without
+    ever launching a process. The orchestrator must treat it like
+    COMMAND_NOT_FOUND/AUTH_REQUIRED -- unavailable for this call, eligible
+    for substitution -- rather than failing the phase outright."""
+    a_script = [
+        {"answer": "A"},
+        {"claims": [{"claim_id": "claim-1", "importance": "major", "status": "unverified"}]},
+        {"claims": [{"claim_id": "claim-1", "importance": "major", "status": "verified"}]},
+        AgentFailure("PROMPT_TOO_LARGE"),
+    ]
+    b_script = [{"answer": "B"}, {"critique": "ok-b"}, {"answer": "final-b"}]
+    c_script = [{"status": "approved"}]
+
+    adapters = [ScriptedAgentAdapter(a_script), ScriptedAgentAdapter(b_script), ScriptedAgentAdapter(c_script)]
+    agents = [
+        RegisteredAgent("agent-a", adapters[0]),
+        RegisteredAgent("agent-b", adapters[1]),
+        RegisteredAgent("agent-c", adapters[2]),
+    ]
+    orchestrator = Orchestrator(
+        agents,
+        FakeEvidenceProvider([{"evidence_id": "ev-1"}]),
+        TokenBudget(input_limit=10**6, output_limit=10**6),
+        None,
+    )
+
+    result = orchestrator.run_verify("q")
+
+    assert result.status is RunStatus.COMPLETED
+    criticize_execs = [item for item in result.executions if item.phase == "criticize"]
+    failed = next(item for item in criticize_execs if item.agent_id == "agent-a")
+    substituted = next(item for item in criticize_execs if item.agent_id == "agent-b")
+    assert failed.error_code == "PROMPT_TOO_LARGE"
+    assert failed.status is AgentExecutionStatus.UNAVAILABLE
+    assert substituted.status is AgentExecutionStatus.SUCCEEDED
+    assert substituted.substitute_for == failed.execution_id
+    # The phase itself must not be reported as failed just because the
+    # first candidate hit the transport limit.
+    criticize_phase = phase_by_name(result)["criticize"]
+    assert criticize_phase.status is PhaseStatus.SUCCEEDED

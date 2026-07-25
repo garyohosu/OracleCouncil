@@ -254,7 +254,15 @@ _EXECUTION_SUMMARIES = {
     "process could not be started",
     "execution failed without a recognized error pattern",
     "execution failed unexpectedly",
+    "process was not started because its prompt exceeds the safe command-line length for argv-based transport",
 }
+_EXECUTION_SUMMARY_DETAIL_RE = (
+    r"process exited with a non-zero status"
+    r"|process could not be started"
+    r"|execution failed without a recognized error pattern"
+    r"|execution failed unexpectedly"
+    r"|process was not started because its prompt exceeds the safe command-line length for argv-based transport"
+)
 _ERROR_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,80}$")
 
 
@@ -277,7 +285,7 @@ def safe_public_summary(value: Any) -> str | None:
     if value in _EXECUTION_SUMMARIES:
         return value
     if re.fullmatch(
-        r"[a-z_]+ (process exited with a non-zero status|process could not be started|execution failed without a recognized error pattern|execution failed unexpectedly)\.",
+        rf"[a-z_]+ ({_EXECUTION_SUMMARY_DETAIL_RE})\.",
         value,
     ):
         return value if value.split(" ", 1)[0] in _PHASE_NAMES else None
@@ -322,7 +330,7 @@ def safe_error_summary(value: Any) -> str | None:
     if match:
         phase, code = match.groups()
         return value if phase in _PHASE_NAMES and _ERROR_CODE_RE.fullmatch(code) else None
-    match = re.fullmatch(r"([a-z_]+) (process exited with a non-zero status|process could not be started|execution failed without a recognized error pattern|execution failed unexpectedly)\.", value)
+    match = re.fullmatch(rf"([a-z_]+) ({_EXECUTION_SUMMARY_DETAIL_RE})\.", value)
     if match:
         return value if match.group(1) in _PHASE_NAMES else None
     return None

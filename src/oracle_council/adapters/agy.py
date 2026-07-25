@@ -59,6 +59,30 @@ def _build_prompt(phase: str, question: str, output_schema: dict[str, Any] | Non
     )
 
 
+# Windows CreateProcess enforces an ~32,767 UTF-16-code-unit command-line
+# limit (confirmed empirically: 32,734 units succeeded, 32,870 failed with
+# FileNotFoundError/winerror=206). agy has no stdin or --prompt-file option
+# (confirmed live against 1.1.5/1.1.6), so its entire prompt travels on
+# argv. This safety margin below the theoretical ceiling leaves room for
+# the resolved executable path, `--model`/`--dangerously-skip-permissions`,
+# and subprocess.list2cmdline()'s own quoting/escaping overhead, none of
+# which this constant needs to model exactly since the check measures the
+# real, fully-quoted command line rather than just len(prompt).
+_WINDOWS_SAFE_COMMAND_LINE_LIMIT = 30_000
+
+
+def _command_line_utf16_units(cmd: list[str]) -> int:
+    """UTF-16 code units in the literal command line Windows' CreateProcess
+    would receive after quoting/escaping (subprocess.list2cmdline mirrors
+    what subprocess.Popen builds internally on Windows). Deliberately not
+    len(command_line): CreateProcess's own limit is defined in UTF-16 code
+    units, so characters outside the Basic Multilingual Plane (many emoji,
+    some CJK extension characters) count as 2 there but as 1 Python `str`
+    character, which would silently under-measure the real risk."""
+    command_line = subprocess.list2cmdline(cmd)
+    return len(command_line.encode("utf-16-le")) // 2
+
+
 _thread_local = threading.local()
 
 
@@ -211,6 +235,31 @@ class AgyAdapter:
         # to answer a question, never to edit files or run commands).
         cmd.append("--dangerously-skip-permissions")
 
+        # Pre-flight: agy has no stdin/--prompt-file transport, so a large
+        # accumulated phase context (criticize/synthesize/audit) can push
+        # the real, fully-quoted command line past what Windows'
+        # CreateProcess accepts. Detect this before ever launching the
+        # process rather than waiting for it to fail -- and rely on the
+        # actual phase's prompt size, not a fixed per-phase rule, since a
+        # short criticize call can be fine and a long respond call could
+        # not be. POSIX's much higher ARG_MAX is not this adapter's
+        # concern: an oversized argv there already surfaces correctly as a
+        # plain OSError via the existing `except OSError` branch below.
+        if os.name == "nt":
+            utf16_units = _command_line_utf16_units(cmd)
+            if utf16_units > _WINDOWS_SAFE_COMMAND_LINE_LIMIT:
+                raise AgentFailure(
+                    "PROMPT_TOO_LARGE",
+                    (
+                        f"agy command line would be {utf16_units} UTF-16 code units "
+                        f"(safe limit {_WINDOWS_SAFE_COMMAND_LINE_LIMIT}) for phase "
+                        f"{request.phase!r}, agent {self.agent_id!r}"
+                    ),
+                    public_summary=execution_failure_summary(
+                        request.phase, "prompt_transport_limit_exceeded"
+                    ),
+                )
+
         env = dict(os.environ)
 
         _thread_local.adapter = self
@@ -254,8 +303,26 @@ class AgyAdapter:
                     failure.process_exit_code = res.returncode
                 raise
 
-        except FileNotFoundError:
-            raise AgentFailure("COMMAND_NOT_FOUND", "agy command not found")
+        except FileNotFoundError as exc:
+            # Windows raises FileNotFoundError (WinError 206, "the filename
+            # or extension is too long") when the constructed command line
+            # exceeds CreateProcess's ~32,767-character limit -- not just
+            # when the executable is genuinely missing. agy has no stdin or
+            # --prompt-file option (confirmed live against 1.1.5/1.1.6), so
+            # the full phase prompt -- including accumulated claims and
+            # evidence by criticize/synthesize/audit -- goes on argv and can
+            # cross that limit. Confirmed by reproduction: a realistic
+            # criticize-shaped payload (~40k chars) raises exactly this
+            # FileNotFoundError/winerror=206, while a genuinely absent
+            # command raises winerror=2. Misreporting the former as
+            # COMMAND_NOT_FOUND falsely implies agy is not installed.
+            if getattr(exc, "winerror", None) == 206:
+                raise AgentFailure(
+                    "EXECUTION_ERROR",
+                    str(exc),
+                    public_summary=execution_failure_summary(request.phase, "process_launch_failure"),
+                ) from exc
+            raise AgentFailure("COMMAND_NOT_FOUND", "agy command not found") from exc
         except subprocess.TimeoutExpired as exc:
             raise AgentFailure("TIMEOUT", "agy command timed out") from exc
         except OSError as exc:
