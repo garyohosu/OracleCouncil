@@ -236,3 +236,30 @@
 ### 次に試すとよさそうなこと
 - CLI JSONの`claims[]`に`claim_nature`を出す（観測できないとX-9の挙動を外から検証できない）。なおreasoningは`NON_FACTUAL_CLAIM_NATURES`に含まれないため、今回の保留はclaim_natureとは無関係で、critical Claimの未検証が直接の原因だった
 - Evidence収集対象がcritical/major上位5 Claim固定なので、critical Claimが5件を超える質問ではcriticalの一部が必ず無検証で残る。critical優先の枠取りかtarget件数の見直しを検討
+
+## 2026-07-28 14:10 Dreamingタイム（問題調査と対策）
+
+### 今回やったこと
+- degraded修正（cd09790）とdream.md（27a397d）をmainへpush
+- `claim_nature`欠落の誤診を`--trace-output`のraw出力で訂正し、13dce8fでpush
+- 保留（withheld）の原因を切り分け、3件の欠陥を修正してe4dc745でpush
+  1. `cli.py`の`claims[]`が`claim_nature`をシリアライズしていなかった → 追加
+  2. Evidence検索が上位5 Claim固定で、溢れたClaimは必ずunverifiedになるのに出力から判別できなかった → `unsearched_claim_count` / `unsearched_critical_count`をmetricsへ追加（cap自体は変更なし）
+  3. `classify_cli_error`の部分文字列fallbackが成功出力にも適用されていた → returncode非0のときだけ適用するようgate。structured `is_error`分岐は無条件のまま
+- README更新（claim_natureの`--json`可視化、検索予算とunsearched系metricsの説明）。全460件パス
+
+### 気づいたこと
+- **今回いちばん大きい学び**: 「grok-cliがclaim_natureを出さない」と断定して`dream.md`に書きpushしたが、誤りだった。CLI JSONに項目がないだけで、生出力ではfactual 12件・reasoning 5件を正しく付与していた。`--json`に無い＝Adapterが出していない、と短絡した。出力に無いことは「上流が出していない」証拠にはならない。生出力（`--trace-output`）を見るまで断定してはいけない
+- この誤診自体が、`claim_nature`をJSONに出していないことの実害を証明していた。観測できない値は必ず誤読される
+- 保留の直接原因はclaim_natureではなく、critical Claim 6件のうち5件がunverifiedだったこと。うち1件は検索枠（5件）から漏れて一度も検索されず、1件は検索がINVALID_SEARCH_RESPONSEでEvidence 0件だった
+- ただし検索枠を6に広げても保留は解けなかった可能性が高い。Evidenceが3件付いたcritical 4件のうちsupportedになったのは1件だけで、「〜は単一原因ではなく複数要因が同時に起きたためである」のような総合的なcritical Claimは、単一の資料では裏付けられない。因果説明型の「なぜ」という問いは、検証不能な総合Claimを生みやすく、構造的に保留になりやすい。これは欠陥ではなく設計どおりの挙動
+- `classify_cli_error`は4つのAdapter全部でreturncodeチェックより前に呼ばれていた。検索経路だけの問題ではなく、respond phaseが「APIのrate limitとは」のような質問に答えただけでもRATE_LIMITEDになり得た
+
+### 改善点
+- 原因を1つに決める前に、その原因なら他に何が観測されるはずかを確認する。今回は「claim_natureが無い」なら生出力にも無いはずで、そこを見れば1手で否定できた
+- 誤った記録をpushしてしまったので、訂正も同じくcommit/pushで残した。transcriptの中だけで訂正しても、リポジトリに残った誤りは消えない
+
+### 次に試すとよさそうなこと
+- Evidence検索枠（現在5件）を増やすかはコスト判断（1件あたり約$0.05＋レイテンシ、claim_extractは最大20 Claimなので最悪4倍）。今回のデータでは増やしても保留は解けなかった見込みなので、費用対効果は薄い。ユーザー判断に委ねる
+- 因果説明型の質問で、総合的なcritical Claimをclaim_extract側で`major`に落とすか、あるいは分解して検証可能な下位Claimにする指針をプロンプトへ入れられないか検討する
+- `SEARCH_QUOTA_EXCEEDED`×5の再現待ちは未解決のまま。次にlive実行で再発したら、その時点の生stderr/stdoutを確保する
