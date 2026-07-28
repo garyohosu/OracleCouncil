@@ -273,6 +273,8 @@ def test_evidence_collect_search_error_keeps_partial_evidence_and_metrics():
         "evidence_count": 2,
         "target_claim_count": 2,
         "claims_with_evidence_count": 1,
+        "unsearched_claim_count": 0,
+        "unsearched_critical_count": 0,
         "search_error_codes": {"SEARCH_QUOTA_EXCEEDED": 1},
         "fetch_error_codes": {},
         # X-9: provider_type defaults to "fake" here because build() does not

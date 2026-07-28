@@ -101,6 +101,7 @@ def test_cli_ask_json_happy_path(temp_config, capsys, tmp_path):
         assert all(execution["substitute_for"] is None for execution in data["executions"])
         assert data["answer"]["result_classification"] == "verified"
         assert data["claims"][0]["claim_role"] == "proposed_answer"
+        assert data["claims"][0]["claim_nature"] == "factual"
         assert data["evidence"] == [{"evidence_id": "ev-1"}]
         assert data["metadata"]["evidence_count"] == len(data["evidence"]) == 1
         assert all("metrics" in phase for phase in data["phases"])

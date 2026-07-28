@@ -1047,6 +1047,8 @@ def _evidence_metrics(evidence_count: int = 0) -> dict[str, Any]:
         "evidence_count": evidence_count,
         "target_claim_count": 0,
         "claims_with_evidence_count": 0,
+        "unsearched_claim_count": 0,
+        "unsearched_critical_count": 0,
         "search_error_codes": {},
         "fetch_error_codes": {},
     }
@@ -1063,6 +1065,8 @@ def _normalized_evidence_metrics(metrics: dict[str, Any], evidence_count: int) -
         "evidence_count",
         "target_claim_count",
         "claims_with_evidence_count",
+        "unsearched_claim_count",
+        "unsearched_critical_count",
     ):
         value = metrics.get(key, normalized[key])
         normalized[key] = value if type(value) is int and value >= 0 else normalized[key]

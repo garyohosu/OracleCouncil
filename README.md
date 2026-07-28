@@ -110,9 +110,11 @@ Evidence本文全体、prompt、生stdout/stderr、headers、cookies、tokens、
 
 `phases[].metrics`は、件数カウンターとエラーコード別件数だけを保持します。URL、検索クエリ、excerpt、title、生例外本文はmetricsに入れません。`evidence_collect`のmetricsには`provider_type`（`fake`/`manual`/`cli_search`）と`real_search_performed`（真偽値）も含まれます。
 
+Evidence収集はcritical/majorのうち上位5件のClaimまでしか実検索しません（MVPの検索予算。SPEC §10.2の完全な収集エンジンは未実装）。予算から溢れたClaimは検索されないため必ず`unverified`になり、それがcriticalなら回答全体が保留（withheld）になります。`evidence_collect`のmetricsにある`unsearched_claim_count`と`unsearched_critical_count`でこれを判別してください。どちらも0でない保留は、「検索して裏付けが見つからなかった」ではなく「予算で検索されなかった」ことが原因です。
+
 ## Claimの性質（claim_nature、X-9）
 
-Claimは`importance`（critical/major/minor）、`status`（verified/supported/contradicted/conflicting/unverified/not_applicable）に加え、`claim_nature`（factual/reasoning/opinion/normative/hedge/structural）を持ちます。`claim_nature`が未設定の場合は`factual`扱いです（既存データ・既存Adapter出力との後方互換）。
+Claimは`importance`（critical/major/minor）、`status`（verified/supported/contradicted/conflicting/unverified/not_applicable）に加え、`claim_nature`（factual/reasoning/opinion/normative/hedge/structural）を持ちます。`claim_nature`が未設定の場合は`factual`扱いです（既存データ・既存Adapter出力との後方互換）。CLIの`--json`出力でも`claims[].claim_nature`として確認できます（未設定なら既定値の`factual`が出ます。Adapterが実際に何を付与したかまで見たい場合は`--trace`を使ってください）。
 
 意見・価値判断・留保表現・回答構成上の補助的表現（opinion/normative/hedge/structural）は、SPEC §10.5が定義する`not_applicable`（事実検証の対象外）に該当します。verify Phaseはこれらを`not_applicable`とするよう指示されますが、AIがなお`unverified`を返した場合はOrchestratorが決定的に`not_applicable`へ正規化します（`contradicted`/`conflicting`は正規化しません。より具体的な指摘とみなし、既存の判定規則をそのまま適用します）。これにより、事実確認の対象外である価値判断的なClaimだけを理由に、回答全体が不必要に保留（withheld）になることを防ぎます。critical/majorな**事実**Claimが未検証の場合に安全側（withheld）へ倒す既存の挙動は変更していません。
 

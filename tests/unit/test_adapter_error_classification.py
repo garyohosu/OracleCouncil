@@ -50,6 +50,42 @@ def test_plain_text_auth_message_still_detected():
     assert classify_cli_error("please login again", "") == "AUTH_REQUIRED"
 
 
+def test_successful_invocation_is_not_classified_from_its_own_output():
+    """Every adapter calls classify_cli_error before its own returncode
+    check, so without the returncode gate a successful run whose output
+    merely mentions quota or rate limits is raised as a CLI failure.
+    CliSearchProvider's stdout carries third-party page titles and
+    snippets, which makes that reachable with ordinary web results."""
+    stdout = json.dumps(
+        {
+            "is_error": False,
+            "api_error_status": None,
+            "result": json.dumps(
+                {
+                    "sources": [
+                        {"url": "https://example.com/a", "title": "API quota and rate limit basics",
+                         "snippet": "How session limit errors are surfaced."}
+                    ]
+                }
+            ),
+        }
+    )
+    assert classify_cli_error(stdout, "", returncode=0) is None
+    # Same bytes, failed process: the fallback still applies.
+    assert classify_cli_error(stdout, "", returncode=1) == "QUOTA_EXCEEDED"
+    # No returncode supplied keeps the original always-on behavior.
+    assert classify_cli_error(stdout, "") == "QUOTA_EXCEEDED"
+
+
+def test_structured_error_is_classified_even_when_the_process_exited_zero():
+    """The is_error branch is the CLI stating its own failure, which does
+    not depend on the exit code, so the gate must not suppress it."""
+    stdout = json.dumps(
+        {"is_error": True, "api_error_status": 429, "result": "You're out of usage credits."}
+    )
+    assert classify_cli_error(stdout, "", returncode=0) == "QUOTA_EXCEEDED"
+
+
 @pytest.mark.parametrize(
     "message",
     [

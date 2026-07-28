@@ -297,6 +297,8 @@ class TestWebEvidenceProviderCollect:
             "evidence_count": 1,
             "target_claim_count": 2,
             "claims_with_evidence_count": 1,
+            "unsearched_claim_count": 0,
+            "unsearched_critical_count": 0,
             "search_error_codes": {},
             "fetch_error_codes": {"FETCH_FAILED": 2},
         }
@@ -370,6 +372,8 @@ class TestWebEvidenceProviderCollect:
             "evidence_count": 3,
             "target_claim_count": 3,
             "claims_with_evidence_count": 2,
+            "unsearched_claim_count": 0,
+            "unsearched_critical_count": 0,
             "search_error_codes": {"INVALID_SEARCH_RESPONSE": 1},
             "fetch_error_codes": {},
         }
@@ -378,6 +382,32 @@ class TestWebEvidenceProviderCollect:
             "https://example.com/b",
             "https://example.com/c",
         ]
+
+    def test_collect_with_metrics_counts_claims_dropped_by_the_search_budget(self):
+        """A claim past the budget cut is never searched, so it can only end
+        up unverified - and an unverified critical claim withholds the whole
+        answer. That must be distinguishable from "searched, found nothing"."""
+        claims = [
+            {"claim_id": f"c{i}", "importance": "critical", "text": f"q{i}"} for i in range(6)
+        ] + [{"claim_id": "m1", "importance": "major", "text": "qm"}]
+        searcher = RecordingSearchProvider({f"q{i}": [result(f"https://example.com/{i}", 1)] for i in range(6)})
+        collected = WebEvidenceProvider(RecordingCollectFetcher(), searcher).collect_with_metrics(claims)
+
+        assert collected.metrics["target_claim_count"] == 5
+        assert collected.metrics["search_count"] == 5
+        assert collected.metrics["unsearched_claim_count"] == 2
+        assert collected.metrics["unsearched_critical_count"] == 1
+        # Criticals sort ahead of majors, so the dropped critical is the last
+        # one by claim_id and the major never had a slot at all.
+        assert [q for q, _ in searcher.calls] == ["q0", "q1", "q2", "q3", "q4"]
+
+    def test_collect_with_metrics_counts_no_unsearched_claims_under_the_budget(self):
+        searcher = RecordingSearchProvider({"q": [result("https://example.com/a", 1)]})
+        collected = WebEvidenceProvider(RecordingCollectFetcher(), searcher).collect_with_metrics(
+            [{"claim_id": "c1", "importance": "critical", "text": "q"}]
+        )
+        assert collected.metrics["unsearched_claim_count"] == 0
+        assert collected.metrics["unsearched_critical_count"] == 0
 
     def test_collect_with_metrics_raises_only_when_every_search_fails(self):
         """The "全断" case still fails the phase, and carries the metrics and

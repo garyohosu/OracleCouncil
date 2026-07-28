@@ -52,7 +52,7 @@ def execution_failure_summary(phase: str, category: str) -> str:
     return f"{phase} {detail}."
 
 
-def classify_cli_error(stdout: str, stderr: str) -> str | None:
+def classify_cli_error(stdout: str, stderr: str, *, returncode: int | None = None) -> str | None:
     """Map a failed CLI invocation to a SPEC §8.2 error code, or None if no
     known pattern matched (the caller falls back to EXECUTION_ERROR).
 
@@ -64,6 +64,17 @@ def classify_cli_error(stdout: str, stderr: str) -> str | None:
     credits" response contained neither "quota" nor "session limit", so the
     original substring checks misclassified it as EXECUTION_ERROR and the
     adapter's own retry/skip logic never engaged.
+
+    Pass `returncode` so the free-text fallback only runs on an invocation
+    that actually failed. Callers invoke this *before* their own returncode
+    check, so without the gate a fully successful run whose output merely
+    contains "quota" or "rate limit" is raised as QUOTA_EXCEEDED /
+    RATE_LIMITED. That is not hypothetical for CliSearchProvider, whose
+    stdout carries third-party web page titles and snippets, nor for a
+    respond phase answering a question about API rate limits. The structured
+    `is_error` branch stays unconditional: it is the CLI stating its own
+    failure, which does not depend on the exit code. `returncode=None`
+    keeps the old always-on behavior for callers that have no exit code.
     """
     combined = f"{stderr}\n{stdout}"
     lowered = combined.lower()
@@ -82,6 +93,9 @@ def classify_cli_error(stdout: str, stderr: str) -> str | None:
             return "AUTH_REQUIRED"
         if status == 429:
             return "RATE_LIMITED" if "rate limit" in result_text else "QUOTA_EXCEEDED"
+
+    if returncode == 0:
+        return None
 
     if (
         "session limit" in lowered

@@ -149,7 +149,7 @@ class CodexAdapter:
             cmd.append("-")
             res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=self.timeout_s, env=dict(os.environ), input=build_phase_input(request), shell=False)
             err_text = res.stderr + "\n" + res.stdout
-            error_code = classify_cli_error(res.stdout, res.stderr)
+            error_code = classify_cli_error(res.stdout, res.stderr, returncode=res.returncode)
             if error_code: raise AgentFailure(error_code, err_text, process_exit_code=res.returncode)
             if res.returncode != 0: raise AgentFailure("EXECUTION_ERROR", err_text, public_summary=execution_failure_summary(request.phase, "subprocess_nonzero_exit"), process_exit_code=res.returncode)
             try:

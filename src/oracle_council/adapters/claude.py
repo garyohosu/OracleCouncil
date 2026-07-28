@@ -252,7 +252,7 @@ class ClaudeAdapter:
                 shell=False,
             )
             err_text = res.stderr + "\n" + res.stdout
-            error_code = classify_cli_error(res.stdout, res.stderr)
+            error_code = classify_cli_error(res.stdout, res.stderr, returncode=res.returncode)
             if error_code:
                 raise AgentFailure(error_code, err_text, process_exit_code=res.returncode)
             if res.returncode != 0:
@@ -377,7 +377,7 @@ class CliSearchProvider:
             raise SearchError("SEARCH_TIMEOUT", "claude command timed out") from exc
 
         err_text = res.stderr + "\n" + res.stdout
-        error_code = classify_cli_error(res.stdout, res.stderr)
+        error_code = classify_cli_error(res.stdout, res.stderr, returncode=res.returncode)
         if error_code:
             raise SearchError(_SEARCH_ERROR_MAP.get(error_code, "SEARCH_UNAVAILABLE"), err_text)
         if res.returncode != 0:

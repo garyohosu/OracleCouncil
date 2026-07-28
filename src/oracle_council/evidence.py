@@ -256,7 +256,7 @@ class WebEvidenceProvider:
         experimental CLI search path feed conservative evidence candidates
         into the existing verify flow.
         """
-        selected = sorted(
+        eligible = sorted(
             (
                 claim
                 for claim in claims
@@ -277,11 +277,24 @@ class WebEvidenceProvider:
                 0 if _importance_value(claim.get("importance")) == "critical" else 1,
                 str(claim.get("claim_id", "")),
             ),
-        )[:5]
+        )
+        selected = eligible[:_MAX_TARGET_CLAIMS]
 
         evidence: list[dict] = []
         metrics = _empty_evidence_metrics()
         metrics["target_claim_count"] = len(selected)
+        # A claim past the budget cut is never searched, so it can only end up
+        # unverified - and an unverified *critical* claim withholds the whole
+        # answer. Without these counters the output is identical to "we
+        # searched and found nothing", which is a very different thing: found
+        # while diagnosing a withheld live run (2026-07-28) where a 6th
+        # critical claim lost its search slot purely to the claim_id
+        # tie-break, and nothing in the JSON said so.
+        skipped = eligible[_MAX_TARGET_CLAIMS:]
+        metrics["unsearched_claim_count"] = len(skipped)
+        metrics["unsearched_critical_count"] = sum(
+            1 for claim in skipped if _importance_value(claim.get("importance")) == "critical"
+        )
         search_success_count = 0
         last_search_error: SearchError | None = None
         for claim in selected:
@@ -357,6 +370,12 @@ class WebEvidenceProvider:
 
 _NON_FACTUAL_NATURES = ("opinion", "normative", "hedge", "structural")
 
+# MVP search budget: the full SPEC §10.2 collection engine (counter-search,
+# authority scoring, run budget) is not implemented, so the number of claims
+# that get a real web search is capped here. Raising it costs one extra CLI
+# search per claim.
+_MAX_TARGET_CLAIMS = 5
+
 
 def _importance_value(value) -> str:
     return getattr(value, "value", value)
@@ -372,6 +391,8 @@ def _empty_evidence_metrics() -> dict:
         "evidence_count": 0,
         "target_claim_count": 0,
         "claims_with_evidence_count": 0,
+        "unsearched_claim_count": 0,
+        "unsearched_critical_count": 0,
         "search_error_codes": {},
         "fetch_error_codes": {},
     }

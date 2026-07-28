@@ -276,7 +276,7 @@ class AgyAdapter:
                 shell=False,
             )
             err_text = res.stderr + "\n" + res.stdout
-            error_code = classify_cli_error(res.stdout, res.stderr)
+            error_code = classify_cli_error(res.stdout, res.stderr, returncode=res.returncode)
             if error_code:
                 raise AgentFailure(error_code, err_text, process_exit_code=res.returncode)
             if res.returncode != 0:

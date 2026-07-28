@@ -270,6 +270,8 @@ _PHASE_METRIC_KEYS = {
     "evidence_count",
     "target_claim_count",
     "claims_with_evidence_count",
+    "unsearched_claim_count",
+    "unsearched_critical_count",
     "search_error_codes",
     "fetch_error_codes",
     "provider_type",
@@ -403,6 +405,17 @@ def output_run_result(result: RunResult, use_json: bool) -> int:
                     "importance": c.importance.value,
                     "status": c.status.value,
                     "claim_role": c.claim_role.value,
+                    # X-9 makes claim_nature decide whether a claim is even
+                    # eligible for fact verification (non-factual natures are
+                    # normalized to not_applicable, and evidence_collect skips
+                    # them), but it was never serialized here - so from --json
+                    # alone there was no way to tell a claim classified
+                    # "factual" from one the extractor never labelled. Found
+                    # while diagnosing a withheld live run (2026-07-28): the
+                    # absent key read as "the extractor omitted claim_nature"
+                    # when the raw --trace-output showed it had set it on
+                    # every claim.
+                    "claim_nature": c.claim_nature.value,
                     "text": c.text,
                 }
                 for c in result.claims
