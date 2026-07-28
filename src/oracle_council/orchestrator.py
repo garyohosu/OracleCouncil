@@ -916,10 +916,22 @@ class Orchestrator:
         # ManualEvidenceProvider): no network search ever happens there.
         metrics["provider_type"] = self._evidence_provider_label
         metrics["real_search_performed"] = bool(detailed and metrics["search_count"] > 0)
-        record.status = PhaseStatus.SUCCEEDED
+        # STATE.md §2: a run where some searches failed but others returned
+        # is degraded/partial_evidence, not succeeded - the phase completed
+        # its processing (success_count stays 1) while the evidence set is
+        # knowingly incomplete. Only a fully-down search engine reaches the
+        # SearchError branch above and fails the phase.
+        search_error_code = _representative_search_error_code(metrics)
+        record.status = (
+            PhaseStatus.DEGRADED if search_error_code is not None else PhaseStatus.SUCCEEDED
+        )
         record.success_count = 1
-        record.error_code = None
-        record.error_summary = None
+        record.error_code = search_error_code
+        record.error_summary = (
+            _summary("evidence_collect", search_error_code)
+            if search_error_code is not None
+            else None
+        )
         record.metrics = metrics
         record.outcome = _evidence_outcome(metrics, detailed)
         record.finished_at = utc_now()
@@ -1075,8 +1087,24 @@ def _metrics_from_search_error(error: SearchError) -> dict[str, Any]:
     return metrics
 
 
+def _representative_search_error_code(metrics: dict[str, Any]) -> str | None:
+    """One deterministic code standing for a partially-failed search phase.
+
+    PhaseRecord carries a single error_code, so when several distinct search
+    errors occurred the codes are sorted and the first is reported; the full
+    breakdown stays in metrics["search_error_codes"].
+    """
+    codes = metrics.get("search_error_codes") or {}
+    return sorted(codes)[0] if codes else None
+
+
 def _evidence_outcome(metrics: dict[str, Any], detailed: bool) -> str:
     evidence_count = metrics["evidence_count"]
+    if metrics["search_error_codes"]:
+        # A search that errored leaves the evidence set incomplete by
+        # construction, even at zero documents: "the search ran and found
+        # nothing" (no_evidence) and "a search broke" must stay distinct.
+        return "partial_evidence"
     if evidence_count == 0:
         return "no_evidence"
     if not detailed:

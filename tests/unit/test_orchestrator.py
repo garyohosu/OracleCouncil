@@ -156,6 +156,50 @@ def test_evidence_collect_no_evidence_still_counts_success():
     assert phase.metrics["evidence_count"] == 0
 
 
+def test_evidence_collect_partial_search_failure_is_degraded_and_run_continues():
+    """STATE.md §2: some searches failed, others returned - the phase is
+    degraded/partial_evidence and the run proceeds to verify. Only a
+    fully-down search engine (SearchError) fails the phase."""
+
+    class PartiallyDegradedEvidenceProvider:
+        def collect_with_metrics(self, claims):
+            return EvidenceCollectionResult(
+                evidence=({"evidence_id": "ev-1", "claim_id": "claim-1"},),
+                metrics={
+                    "search_count": 2,
+                    "candidate_count": 1,
+                    "fetch_attempt_count": 1,
+                    "fetch_success_count": 1,
+                    "fetch_failure_count": 0,
+                    "evidence_count": 1,
+                    "target_claim_count": 2,
+                    "claims_with_evidence_count": 1,
+                    "search_error_codes": {"INVALID_SEARCH_RESPONSE": 1},
+                    "fetch_error_codes": {},
+                },
+            )
+
+    orchestrator, _, _ = build(
+        evidence_provider=PartiallyDegradedEvidenceProvider(),
+        verify_claims=claims_output("verified"),
+    )
+    result = orchestrator.run_verify("q")
+    phase = phase_by_name(result)["evidence_collect"]
+
+    assert phase.status is PhaseStatus.DEGRADED
+    assert phase.success_count == 1
+    assert phase.outcome == "partial_evidence"
+    assert phase.error_code == "INVALID_SEARCH_RESPONSE"
+    assert phase.error_summary == (
+        "evidence_collect execution ended with INVALID_SEARCH_RESPONSE."
+    )
+    assert phase.metrics["search_error_codes"] == {"INVALID_SEARCH_RESPONSE": 1}
+    assert result.evidence == ({"evidence_id": "ev-1", "claim_id": "claim-1"},)
+    assert result.status is RunStatus.COMPLETED
+    assert result.exit_code == 0
+    assert "INVALID_SEARCH_RESPONSE" in result.metadata.error_codes
+
+
 def test_evidence_collect_search_error_records_failed_phase_and_run(monkeypatch):
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
     ticks = (base + timedelta(seconds=i) for i in itertools.count())

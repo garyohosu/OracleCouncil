@@ -282,6 +282,8 @@ class WebEvidenceProvider:
         evidence: list[dict] = []
         metrics = _empty_evidence_metrics()
         metrics["target_claim_count"] = len(selected)
+        search_success_count = 0
+        last_search_error: SearchError | None = None
         for claim in selected:
             claim_id = str(claim.get("claim_id", ""))
             query = str(claim.get("text", ""))
@@ -292,11 +294,19 @@ class WebEvidenceProvider:
                     key=lambda result: result.rank,
                 )
             except SearchError as exc:
-                metrics["evidence_count"] = len(evidence)
+                # STATE.md §2 makes evidence_collect a *failed* phase only
+                # when the search/fetch capability goes down entirely mid-run
+                # ("全断"); a partial result is degraded/partial_evidence.
+                # One claim's malformed CLI search response is not a broken
+                # engine, so record the code and keep searching the rest.
+                # (Live run 2026-07-28: 4 of 5 searches succeeded and 5
+                # documents were already collected, but a single
+                # INVALID_SEARCH_RESPONSE aborted the whole run at exit 3
+                # before verify ever ran.)
                 _increment_code(metrics["search_error_codes"], exc.code)
-                setattr(exc, "evidence_metrics", deepcopy(metrics))
-                setattr(exc, "partial_evidence", tuple(deepcopy(item) for item in evidence))
-                raise
+                last_search_error = exc
+                continue
+            search_success_count += 1
             metrics["candidate_count"] += len(results)
             successes = 0
             for result in results:
@@ -332,6 +342,16 @@ class WebEvidenceProvider:
             if successes > 0:
                 metrics["claims_with_evidence_count"] += 1
         metrics["evidence_count"] = len(evidence)
+        if last_search_error is not None and search_success_count == 0:
+            # Every attempted search failed: that is the "全断" case, and it
+            # still fails the phase with the original code.
+            setattr(last_search_error, "evidence_metrics", deepcopy(metrics))
+            setattr(
+                last_search_error,
+                "partial_evidence",
+                tuple(deepcopy(item) for item in evidence),
+            )
+            raise last_search_error
         return EvidenceCollectionResult(evidence=tuple(evidence), metrics=metrics)
 
 

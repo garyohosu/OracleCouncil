@@ -335,10 +335,56 @@ class TestWebEvidenceProviderCollect:
         assert collected.metrics["target_claim_count"] == 1
         assert collected.metrics["search_count"] == 1
 
-    def test_collect_with_metrics_search_error_carries_partial_evidence_and_metrics(self):
+    def test_collect_with_metrics_continues_after_one_claim_search_error(self):
+        """STATE.md §2: one claim's failed search is partial evidence, not a
+        broken search engine. The remaining claims must still be searched."""
         searcher = SequencedSearchProvider(
             [
                 [result("https://example.com/a", 1), result("https://example.com/b", 2)],
+                SearchError("INVALID_SEARCH_RESPONSE", "raw stderr must not leak"),
+                [result("https://example.com/c", 1)],
+            ]
+        )
+        fetcher = RecordingCollectFetcher()
+        provider = WebEvidenceProvider(fetcher, searcher)
+
+        collected = provider.collect_with_metrics(
+            [
+                {"claim_id": "claim-a", "importance": "critical", "text": "q1"},
+                {"claim_id": "claim-b", "importance": "critical", "text": "q2"},
+                {"claim_id": "claim-c", "importance": "major", "text": "q3"},
+            ]
+        )
+
+        assert [item["evidence_id"] for item in collected.evidence] == [
+            "web-claim-a-1",
+            "web-claim-a-2",
+            "web-claim-c-1",
+        ]
+        assert collected.metrics == {
+            "search_count": 3,
+            "candidate_count": 3,
+            "fetch_attempt_count": 3,
+            "fetch_success_count": 3,
+            "fetch_failure_count": 0,
+            "evidence_count": 3,
+            "target_claim_count": 3,
+            "claims_with_evidence_count": 2,
+            "search_error_codes": {"INVALID_SEARCH_RESPONSE": 1},
+            "fetch_error_codes": {},
+        }
+        assert fetcher.calls == [
+            "https://example.com/a",
+            "https://example.com/b",
+            "https://example.com/c",
+        ]
+
+    def test_collect_with_metrics_raises_only_when_every_search_fails(self):
+        """The "全断" case still fails the phase, and carries the metrics and
+        whatever evidence had accumulated."""
+        searcher = SequencedSearchProvider(
+            [
+                SearchError("INVALID_SEARCH_RESPONSE", "raw stderr must not leak"),
                 SearchError("SEARCH_QUOTA_EXCEEDED", "raw stderr must not leak"),
             ]
         )
@@ -354,23 +400,14 @@ class TestWebEvidenceProviderCollect:
             )
 
         error = excinfo.value
-        assert [item["evidence_id"] for item in error.partial_evidence] == [
-            "web-claim-a-1",
-            "web-claim-a-2",
-        ]
-        assert error.evidence_metrics == {
-            "search_count": 2,
-            "candidate_count": 2,
-            "fetch_attempt_count": 2,
-            "fetch_success_count": 2,
-            "fetch_failure_count": 0,
-            "evidence_count": 2,
-            "target_claim_count": 2,
-            "claims_with_evidence_count": 1,
-            "search_error_codes": {"SEARCH_QUOTA_EXCEEDED": 1},
-            "fetch_error_codes": {},
+        assert error.code == "SEARCH_QUOTA_EXCEEDED"
+        assert error.partial_evidence == ()
+        assert error.evidence_metrics["search_count"] == 2
+        assert error.evidence_metrics["search_error_codes"] == {
+            "INVALID_SEARCH_RESPONSE": 1,
+            "SEARCH_QUOTA_EXCEEDED": 1,
         }
-        assert fetcher.calls == ["https://example.com/a", "https://example.com/b"]
+        assert fetcher.calls == []
 
     def test_collect_returns_no_evidence_when_all_fetches_fail_for_claim(self):
         searcher = RecordingSearchProvider({"q": [result("https://example.com/fail", 1)]})
