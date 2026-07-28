@@ -126,3 +126,113 @@
 ### 次に試すとよさそうなこと
 - L-3やL-5、M-4をtasks.yamlへ追加して複数タスク連続実行を確認
 - QandA誤字と assignment.py の互換フォールバック整理を小タスクとして登録
+
+## 2026-07-22 (時刻未取得) Dreamingタイム
+
+### 今回やったこと
+- ユーザーから「お化けはいますか？」という雑談的な質問を受け、科学的な観点（心理的要因・環境要因・文化的要因）から回答した
+
+### 気づいたこと
+- 今回はコーディングやプロジェクト作業ではなく単発の雑談質問だったが、CLAUDE.mdのルールが「全プロジェクト共通」「作業完了時は必ず」と明記されているため、雑談であってもDreamingタイムを実施する運用とした
+
+### 改善点
+- 特になし（軽微なやり取りのため）
+
+### 次に試すとよさそうなこと
+- 雑談のみのセッションでもdream.mdへの記録要否をユーザーに確認すべきか、次回本人に運用方針を聞いてみる
+
+## 2026-07-22 17:15 Dreamingタイム
+
+### 今回やったこと
+- ユーザーの要望で「お化けはいますか？」をOracle Council経由で実際に実行（`--adapter-mode real --evidence-provider cli-search --json --no-store`）
+- 未インストールだった`oracle_council`パッケージを`py -m pip install -e ".[dev]"`で editable install
+- real/fake mode選択をAskUserQuestionでユーザーに確認（コスト・外部AI利用枠消費を伴うためREADMEの「明示依頼」原則に沿って確認した）
+- real modeを選択、7回のAgent呼び出し（respond×2, claim_extract, evidence_collect, verify, criticize, synthesize, audit）を完走。所要289秒、exit 0、audit_status: approved、result_classification: partially_verified
+
+### 気づいたこと
+- 単純な一発の`ask`実行でも約4分50秒かかった（X-8評価runnerで見たのと同程度の所要時間感）。単一質問でもタイムアウトは余裕を持って設定する必要がある（今回は600000msで実行し問題なかった）
+- 「お化けはいますか」のような事実半分・価値判断半分の質問でも、claim_natureの分離（factual/opinion等）が機能し、「存在有無は個人の信念による」というClaimは`not_applicable`に正規化され、`critical`な事実Claim（科学的証明の不在）は`supported`として扱われた。X-9で入れた仕組みが実際に効いているのを確認できた
+- evidence_collectはWeb検索3クエリ・fetch10件中9件成功で、`real_search_performed: true`が正しく記録されていた
+
+### 改善点
+- 特になし。パイプライン通りに動作した
+
+### 次に試すとよさそうなこと
+- 今回のようなopinion寄りの質問と、purely factualな質問（例：富士山の標高）とでclaim_nature分類の傾向差を比較してみると、X-9の分離ロジックの妥当性検証に使えそう
+
+## 2026-07-23 09:15 Dreamingタイム
+
+### 今回やったこと
+- `/doctor`スキル（Claude Code Doctor）をフル実行。インストール健全性、未使用skill/plugin、CLAUDE.md重複・肥大化、遅いhook、コンテキストコスト、バージョン、auto mode既定値、拒否されたread-onlyコマンドの再許可、の9項目をすべて確認
+- 未使用と判定した`instructions`スキル（生涯使用回数0）を`~/.claude/settings.json`の`skillOverrides`で無効化
+
+### 気づいたこと
+- ユーザー設定`~/.claude/settings.json`の`enabledPlugins`を値まで確認したところ、rust-analyzer-lsp・cloudflare・claude-code-setup・winui・vercel・example-skillsの6個がすでに`false`（無効化済み）だった。キーの存在だけを見て「有効」と誤認しそうになったが、値を確認して訂正した
+- ファイルのmtime（2026-07-22 23:49）と`doctor`スキルの使用回数（4回目、直前の使用時刻がほぼ同時刻）が一致しており、前回の`/doctor`実行で同じクリーンアップがすでに行われていたと推測できた。同じ作業を二重に「実施した」と報告しかけたところだった
+- 個別skillの使用回数（`skillUsage`）は生涯合計のみで、直近13日の走査ウィンドウだけでは月1回程度の使用頻度のツールを「未使用」と誤判定しやすい。lastUsedAtの日付とusageCountの両方を見て、ウィンドウの薄さを理由に判定を保留する場面が必要だった
+
+### 改善点
+- enabledPluginsやskillOverridesのようなON/OFF設定は、必ず値（true/false/"off"）まで読んでから「無効化を提案する」対象かどうかを判断する。キーの有無だけで判断しない
+
+### 次に試すとよさそうなこと
+- 次回`/doctor`を実行する際は、直前の実行で何を変更したか（settings.jsonのmtimeやdoctorのusageCount）を先に確認してから提案を作ると、重複提案を避けやすい
+
+## 2026-07-23 09:30 Dreamingタイム
+
+### 今回やったこと
+- ユーザーから「実は人間一人一人が神なのではないですか。」という問いを神託会議（`py -m oracle_council.cli ask --adapter-mode real --evidence-provider cli-search`）に投げて実行
+- respond（claude-code, codex-cli）→claim_extract（grok-cli）→evidence_collect（実Web検索, 15件のEvidence取得）→verifyまで完走し、`status=completed`・`result_classification=withheld`（exit 4）で終了
+
+### 気づいたこと
+- hikitsugi.mdの0-23（agy-cli COMMAND_NOT_FOUND連鎖）の記録により、「criticize以降がskipされて保留になる」パターンには2種類あることが事前にわかっていた: (a) agy-cliが実際に起動してCOMMAND_NOT_FOUNDで失敗し代替も失敗するバグ経路（`status=failed`, exit 1）と、(b) critical Claimが未検証のままSPEC上の安全側判定でcriticize以降に進まず正式に保留になる設計通りの経路（`status=completed`, exit 4）。今回はagy-cliの実行記録が`executions`に一切なく`errors`も空だったため、後者(b)の正常系だと判断できた
+- 「人間一人一人が神か」という問いは、critical importanceのClaim（c9: 全知全能の唯一神と同一視するのは難しい／c7: 神の定義次第で結論が変わる）が本質的に定義論・哲学的で実Web Evidenceでは検証できず、システムが正しく断定を避けた。一方でsupportedとなったClaim（大乗仏教の仏性、アドヴァイタの梵我一如、一神教での神人峻別、imago dei）は実Evidence付きで確認できており、「保留＝失敗」ではなく「事実確認と価値判断の切り分けが機能した結果」と読める
+
+### 改善点
+- 特になし。設計通りの安全側判定が働いた
+
+### 次に試すとよさそうなこと
+- hikitsugi.md 0-23の(a)agy-cli COMMAND_NOT_FOUND再現待ちは引き続き未解決。次にlive実行する機会があれば`--trace-output`を付けて再現確認するとよい
+
+## 2026-07-28 12:50 Dreamingタイム
+
+### 今回やったこと
+- 「メーリングリストが2000年以降 急速に減少したのはなぜでしょう？」を神託会議（`--adapter-mode real --evidence-provider cli-search --mode verify --no-interactive`）でlive実行。2回とも exit 3（`verification_unavailable`）で回答に到達せず
+- 1回目（run_id 2607c1f5）: respond/claim_extract成功、Claim 17件。evidence_collectが5 Claim中4件目の検索で`INVALID_SEARCH_RESPONSE`、Phase failedで停止（466秒）
+- 実装とSTATE.md §2のズレを修正: `evidence.py`の`collect_with_metrics`が検索エラー1件で即raiseしていたのを、`search_error_codes`に記録して後続Claimの検索を継続するよう変更。全検索が失敗した「全断」の場合だけ従来どおりraiseする
+- `orchestrator.py`: 部分失敗時にPhaseを`DEGRADED` + `outcome=partial_evidence` + `error_code`保持としてverify以降へ進めるようにした。`_representative_search_error_code()`を追加（PhaseRecordのerror_codeは1個なのでsorted先頭を代表値にし、内訳はmetricsに残す）。検索エラーがあればEvidence 0件でも`no_evidence`ではなく`partial_evidence`を返す
+- テスト: 旧挙動前提の1本を新挙動2本（部分失敗で継続 / 全断でraise）に置換、orchestrator側にdegraded経路のテストを追加。全456件パス
+- 2回目（run_id 未記録・01:18開始、163秒）: 修正が意図どおり働き5件すべて検索を試行したが、5件とも`SEARCH_QUOTA_EXCEEDED`で全断→Phase failed
+
+### 気づいたこと
+- STATE.md §2は「検索・取得機能が実行中に**全断**」した場合だけevidence_collectをfailedと定めていたのに、実装は検索エラー1件で全体を落としていた。1回目は5件中4件まで検索成功・Evidence 5件取得済みだったので、本来はdegradedでverifyに進めたケースだった
+- `PhaseStatus.DEGRADED`はEnumに定義されていたのにコードベースのどこからも設定されていなかった（grepでヒット0件）。Enumが定義済みなことは実装済みの証拠にならない
+- 2回目の`SEARCH_QUOTA_EXCEEDED`×5は再現しなかった。同じ5件のClaim textで`CliSearchProvider`と同一のコマンドを1プロセスから連続実行したところ、5件とも`returncode 0` / `classify_cli_error: None` / stderr空 / `api_error_status: null`で正常終了した
+- `classify_cli_error`（base.py:86-94）はis_errorでgateされず`stderr+stdout`の全文に対して部分文字列判定をかけ、`claude.py:380`はreturncodeチェックより前にそれを呼ぶ。成功応答の本文に"quota"等が含まれれば誤判定し得る構造だが、今回のプローブではその部分文字列は1件も出現せず、この経路が原因である証拠は得られなかった
+- 検索側（SearchError）にはAgentExecutionのようなretry/substitution機構がない。一過性の失敗でもそのままRun終了になる
+
+### 改善点
+- live実行が高コスト（1回8分・外部AI枠）なので、失敗の原因仮説は「もう1回回してみる」ではなく、失敗した入力をそのままオフラインで再生するプローブで先に切り分ける。今回は5クエリ・約1分で「再現しない」ことを確認でき、8分の再実行を1回節約できた
+- 未検証（unverified）のままのClaimを回答として提示しない。verify/criticize/synthesize/auditを通っていないものは神託会議の出力ではない
+
+### 次に試すとよさそうなこと
+- 検索側の一過性エラー（RATE_LIMITED / QUOTA）に対するretry・backoffの導入検討。ただし原因未確定のまま入れると、実は成功していた検索を再実行して枠を無駄にする副作用があるため、`SEARCH_QUOTA_EXCEEDED`の生stderr/stdoutを`--trace-output`側に残せるようにして証拠を取るのが先
+- `classify_cli_error`の部分文字列fallbackを、returncode≠0または`is_error: true`のときだけ適用するようgateする（W-5・X-8.1と同系統の構造）。今回は原因と確認できなかったので単独では着手していない
+
+## 2026-07-28 13:20 Dreamingタイム（3回目実行の追記）
+
+### 今回やったこと
+- 3回目のlive実行が完走。`status=completed` / `result_classification=withheld` / exit 4。evidence_collectは`degraded` + `outcome=partial_evidence`（検索5件中1件`INVALID_SEARCH_RESPONSE`、Evidence 12件、4 ClaimにEvidence付与）となり、**verifyまで到達した**
+- 修正前なら1件目の検索エラーで即Phase failed（exit 3）だったので、degraded経路が実live環境で初めて機能したことを確認
+
+### 気づいたこと
+- degraded判定は意図どおり働き、`PhaseStatus.DEGRADED`が実runで初めて記録された。cli.pyのevidence関連メッセージは`status == "failed"`のときだけ出るので、degradedでは`message: null`になり出力汚染もなかった
+- 保留（withheld）の理由は設計どおりの安全側判定。critical Claim 5件のうち4件が`unverified`で、supportedは`email_discussion_not_email_died`（失われたのはメール全体ではなくメールによる多対多議論という形式）1件のみだった
+- Evidenceは12件取れたが、verifyでsupportedになったのは1 Claimだけ。Evidence対象は上位5 Claimに限られ、`always_on_killed_offline_advantage`（常時接続がMLのオフライン優位を消した）や`web_forums_easier_than_ml`のようなcritical Claimは検索対象から漏れるかEvidence 0件で、そのままunverifiedになった
+- grok-cliのclaim_extract出力に`claim_nature`が1件も含まれていなかった（全Claimでnull）。X-9のnot_applicable正規化は`claim_nature`が付いている前提なので、この経路では効いていない。因果説明型の質問はreasoning性のClaimが多く、factual既定のまま安全側に倒れやすい
+
+### 改善点
+- 特になし。パイプラインは設計どおり動作した
+
+### 次に試すとよさそうなこと
+- grok-cliのclaim_extractがなぜ`claim_nature`を落とすのか確認する（プロンプトに含まれていないのか、モデルが省略しているのか）。因果説明型の質問でreasoning Claimがfactual扱いのままだと、Evidenceで検証しきれずwithheldになりやすい
+- Evidence収集対象がcritical/major上位5 Claim固定なので、critical Claimが5件を超える質問ではcriticalの一部が必ず無検証で残る。critical優先の枠取りかtarget件数の見直しを検討
