@@ -228,11 +228,11 @@
 - degraded判定は意図どおり働き、`PhaseStatus.DEGRADED`が実runで初めて記録された。cli.pyのevidence関連メッセージは`status == "failed"`のときだけ出るので、degradedでは`message: null`になり出力汚染もなかった
 - 保留（withheld）の理由は設計どおりの安全側判定。critical Claim 5件のうち4件が`unverified`で、supportedは`email_discussion_not_email_died`（失われたのはメール全体ではなくメールによる多対多議論という形式）1件のみだった
 - Evidenceは12件取れたが、verifyでsupportedになったのは1 Claimだけ。Evidence対象は上位5 Claimに限られ、`always_on_killed_offline_advantage`（常時接続がMLのオフライン優位を消した）や`web_forums_easier_than_ml`のようなcritical Claimは検索対象から漏れるかEvidence 0件で、そのままunverifiedになった
-- grok-cliのclaim_extract出力に`claim_nature`が1件も含まれていなかった（全Claimでnull）。X-9のnot_applicable正規化は`claim_nature`が付いている前提なので、この経路では効いていない。因果説明型の質問はreasoning性のClaimが多く、factual既定のまま安全側に倒れやすい
+- **訂正**: 当初「grok-cliが`claim_nature`を出力していない」と記録したが誤り。`--trace-output`のraw出力を確認したところgrok-cliはfactual 12件・reasoning 5件を正しく付与していた。CLI JSONの`claims[]`シリアライズ（cli.py:400-409）に`claim_nature`が含まれていないだけで、出力からは観測できない。READMEはclaim_natureをClaimの一級プロパティとして説明しているのに`--json`で見えないため、誤診を招く
 
 ### 改善点
 - 特になし。パイプラインは設計どおり動作した
 
 ### 次に試すとよさそうなこと
-- grok-cliのclaim_extractがなぜ`claim_nature`を落とすのか確認する（プロンプトに含まれていないのか、モデルが省略しているのか）。因果説明型の質問でreasoning Claimがfactual扱いのままだと、Evidenceで検証しきれずwithheldになりやすい
+- CLI JSONの`claims[]`に`claim_nature`を出す（観測できないとX-9の挙動を外から検証できない）。なおreasoningは`NON_FACTUAL_CLAIM_NATURES`に含まれないため、今回の保留はclaim_natureとは無関係で、critical Claimの未検証が直接の原因だった
 - Evidence収集対象がcritical/major上位5 Claim固定なので、critical Claimが5件を超える質問ではcriticalの一部が必ず無検証で残る。critical優先の枠取りかtarget件数の見直しを検討
