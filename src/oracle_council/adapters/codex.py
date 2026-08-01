@@ -168,6 +168,8 @@ class CodexAdapter:
                 # result; the process itself exited 0 (S-8 §1.1).
                 if failure.process_exit_code is None: failure.process_exit_code = res.returncode
                 raise
+        except subprocess.TimeoutExpired as exc:
+            raise AgentFailure("TIMEOUT", "codex command timed out") from exc
         except OSError as exc:
             raise AgentFailure("EXECUTION_ERROR", str(exc), public_summary=execution_failure_summary(request.phase, "process_launch_failure")) from exc
         finally:

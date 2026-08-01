@@ -275,6 +275,22 @@ def test_codex_schema_invalid_output_after_clean_exit_keeps_process_zero(monkeyp
     assert excinfo.value.process_exit_code == 0
 
 
+def test_codex_timeout_has_no_process_code(monkeypatch):
+    def timed_out(cmd, kwargs):
+        raise subprocess.TimeoutExpired(cmd, 180)
+
+    monkeypatch.setattr(
+        "oracle_council.adapters.codex.subprocess.run", _codex_run_factory(timed_out)
+    )
+
+    with pytest.raises(AgentFailure) as excinfo:
+        CodexAdapter("codex-test").execute(
+            AgentRequest("run-1", "exec-1", "respond", {"question": "q"})
+        )
+    assert excinfo.value.error_code == "TIMEOUT"
+    assert excinfo.value.process_exit_code is None
+
+
 # --- orchestrator -----------------------------------------------------------
 
 
