@@ -281,3 +281,22 @@
 ### 次に試すとよさそうなこと
 - claim_extractのプロンプトに「総合的な因果Claimは検証可能な原子的Claimへ分解する」指針を入れる
 - synthesizeが検証済み原子Claimを根拠として統合推論を組み立てる経路の設計。統合推論そのものはverifyの事実検証対象にしない（claim_natureの`reasoning`をどう扱うかと接続する論点）
+
+## 2026-08-20 09:10 Dreamingタイム（4回目のlive実行：意図帰属型の質問）
+
+### 今回やったこと
+- ユーザーの「アメリカがイランと戦争する目的がわからない。目的なき長期戦じゃないの。」を神託会議（`--adapter-mode real --evidence-provider cli-search --json --no-store --trace-output`）でlive実行。事前にadvisorへ相談し、この質問形状（因果説明＋意図帰属＋争いのある前提）は過去のメーリングリスト質問と同様に保留になりやすいと予測した上で実行
+- run_id 8bcebaeb、所要407秒、`status=completed` / `oracle_exit_code=4`（withheld）で終了。exit 3（phase failed）ではなく、respond→claim_extract→evidence_collect→verifyまで正常に完走した上での設計どおりの保留だった
+- Claim 17件中、ユーザーの前提（c1「目的のない長期戦である」）はopinion/`user_premise`として正しく`not_applicable`に正規化された。criticalなfactual/reasoning Claimは5件（c2,c5,c8,c9,c17）で検索予算（5件）にちょうど収まり、`unsearched_critical_count: 0`を確認（検索枠漏れではない）
+- 5件中4件（c5,c8,c9,c17）はEvidence付きで`supported`。残る1件、c2「対イラン軍事行動は目的がないのではなく、終わりの条件を定義しない長期的な抑止行動である」（reasoning、proposed_answerの中核）だけが3件のEvidence（共同通信/Yahoo!ニュース、中東調査会、キヤノングローバル戦略研究所）付きでも`unverified`のまま残り、これが保留の直接原因
+
+### 気づいたこと
+- 今回は「検索枠から漏れた」でも「検索が全断した」でもなく、「Evidenceは付いたが解釈的Claim（reasoning）を裏付けと判定するには足りなかった」という3つ目のunverifiedパターンだった。診断としては`unsearched_critical_count`と`search_error_codes`の両方を見て、両方ゼロなら「Evidence不足ではなく評価不能」に切り分けられることを確認した
+- ユーザー前提の分離（`claim_role: user_premise`）がここでも機能し、「目的なき長期戦」という価値判断的な前提部分と、「表向きの目的」「体制転換の矛盾」「終戦条件の不在」という事実寄りのproposed_answer Claimがきれいに分離されていた
+- c2は「目的がないのではなく、実は定義された行動様式である」という論争的な解釈Claimで、これはWeb記事の要約からは真偽判定できない性質のもの。7/28の学びと同じく、reasoning性のcritical Claimが検証不能で残る構造的パターンがここでも再現した
+
+### 改善点
+- 特になし。設計どおりの安全側判定。前回確定した方針（検索枠は現状維持、claim分解は将来課題）のとおりで、今回新たな欠陥は見つからなかった
+
+### 次に試すとよさそうなこと
+- 引き続き claim_extract のreasoning/proposed_answer Claimの粒度分解が本丸。今回のc2のような「Xではなく、実はYだ」という対比的な解釈主張は、単独では検証も反証もしづらく、分解してもなお構造的に`reasoning`のまま残る可能性がある。分解だけでなく、reasoning Claimの検証方針（複数の一次資料の一致を要求するのか、そもそも事実検証の対象外とするのか）を先に決める必要がありそう
